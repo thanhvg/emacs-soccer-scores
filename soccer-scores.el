@@ -331,6 +331,10 @@ STATUS is the url-retrieve status; LEAGUE is a (SLUG . NAME) cons."
 
 (defvar soccer-scores--timer nil)
 
+(defun soccer-scores--cancel-timers (function)
+  "Cancel all timers that call FUNCTION."
+  (cancel-function-timers function))
+
 (defun soccer-scores-refresh ()
   "Refresh the scores buffer."
   (interactive)
@@ -354,9 +358,8 @@ STATUS is the url-retrieve status; LEAGUE is a (SLUG . NAME) cons."
   "Refresh the buffer if it is alive; otherwise stop the timer."
   (if (get-buffer soccer-scores--buffer-name)
       (soccer-scores-refresh)
-    (when (timerp soccer-scores--timer)
-      (cancel-timer soccer-scores--timer)
-      (setq soccer-scores--timer nil))))
+    (soccer-scores--cancel-timers #'soccer-scores--auto-refresh)
+    (setq soccer-scores--timer nil)))
 
 (defvar soccer-scores-mode-map
   (let ((map (make-sparse-keymap)))
@@ -368,6 +371,11 @@ STATUS is the url-retrieve status; LEAGUE is a (SLUG . NAME) cons."
 
 (define-derived-mode soccer-scores-mode special-mode "Soccer"
   "Major mode for viewing live soccer scores."
+  (add-hook 'kill-buffer-hook
+            (lambda ()
+              (soccer-scores--cancel-timers #'soccer-scores--auto-refresh)
+              (setq soccer-scores--timer nil))
+            nil t)
   (setq truncate-lines t))
 
 (defun soccer-scores--open (filter)
@@ -380,11 +388,11 @@ STATUS is the url-retrieve status; LEAGUE is a (SLUG . NAME) cons."
         (erase-buffer)
         (insert "Loading...\n")))
     (pop-to-buffer buf)
-    (unless (timerp soccer-scores--timer)
-      (setq soccer-scores--timer
-            (run-with-timer soccer-scores-refresh-interval
-                            soccer-scores-refresh-interval
-                            #'soccer-scores--auto-refresh)))
+    (soccer-scores--cancel-timers #'soccer-scores--auto-refresh)
+    (setq soccer-scores--timer
+          (run-with-timer soccer-scores-refresh-interval
+                          soccer-scores-refresh-interval
+                          #'soccer-scores--auto-refresh))
     (soccer-scores-refresh)))
 
 ;;;###autoload
@@ -652,9 +660,8 @@ Interactively, prompt for the league.  FORCE bypasses the cache."
 (define-minor-mode soccer-scores-mode-line-mode
   "Show the favorite team's live score in the mode line."
   :global t
-  (when (timerp soccer-scores--ml-timer)
-    (cancel-timer soccer-scores--ml-timer)
-    (setq soccer-scores--ml-timer nil))
+  (soccer-scores--cancel-timers #'soccer-scores--mode-line-update)
+  (setq soccer-scores--ml-timer nil)
   (setq soccer-scores-mode-line-string "")
   (or global-mode-string (setq global-mode-string '("")))
   (if soccer-scores-mode-line-mode
